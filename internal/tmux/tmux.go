@@ -108,12 +108,12 @@ func (t *Tmux) NewSessionWithCommand(name, workDir, command string) error {
 }
 
 // EnsureSessionFresh ensures a session is available and healthy.
-// If the session exists but is a zombie (Claude not running), it kills the session first.
+// If the session exists but is a zombie (agent not running), it kills the session first.
 // This prevents "session already exists" errors when trying to restart dead agents.
 //
 // A session is considered a zombie if:
 // - The tmux session exists
-// - But Claude (node process) is not running in it
+// - But the agent process is not running in it
 //
 // Returns nil if session was created successfully.
 func (t *Tmux) EnsureSessionFresh(name, workDir string) error {
@@ -125,15 +125,15 @@ func (t *Tmux) EnsureSessionFresh(name, workDir string) error {
 
 	if exists {
 		// Session exists - check if it's a zombie
-		if !t.IsAgentRunning(name) {
-			// Zombie session: tmux alive but Claude dead
+		if !t.IsAgentRunningInSession(name) {
+			// Zombie session: tmux alive but agent dead
 			// Kill it so we can create a fresh one
 			// Use KillSessionWithProcesses to ensure all descendant processes are killed
 			if err := t.KillSessionWithProcesses(name); err != nil {
 				return fmt.Errorf("killing zombie session: %w", err)
 			}
 		} else {
-			// Session is healthy (Claude running) - nothing to do
+			// Session is healthy (agent running) - nothing to do
 			return nil
 		}
 	}
@@ -922,16 +922,16 @@ func (t *Tmux) GetPanePID(session string) (string, error) {
 	return strings.TrimSpace(out), nil
 }
 
-// hasClaudeChild checks if a process has a child running claude/node.
-// Used when the pane command is a shell (bash, zsh) that launched claude.
-func hasClaudeChild(pid string) bool {
+// hasAgentChild checks if a process has a child running a known agent.
+// Used when the pane command is a shell (bash, zsh) that launched the agent.
+func hasAgentChild(pid string) bool {
 	// Use pgrep to find child processes
 	cmd := exec.Command("pgrep", "-P", pid, "-l")
 	out, err := cmd.Output()
 	if err != nil {
 		return false
 	}
-	// Check if any child is node or claude
+	// Check if any child is a known agent
 	lines := strings.Split(string(out), "\n")
 	for _, line := range lines {
 		line = strings.TrimSpace(line)
@@ -942,8 +942,12 @@ func hasClaudeChild(pid string) bool {
 		parts := strings.Fields(line)
 		if len(parts) >= 2 {
 			name := parts[1]
-			if name == "node" || name == "claude" {
-				return true
+			// Check against known agent process names
+			knownAgents := []string{"node", "claude", "opencode", "gemini", "codex", "amp", "auggie"}
+			for _, agent := range knownAgents {
+				if name == agent {
+					return true
+				}
 			}
 		}
 	}
@@ -1144,13 +1148,13 @@ func (t *Tmux) IsAgentRunning(session string, expectedPaneCommands ...string) bo
 	return cmd != ""
 }
 
-// IsClaudeRunning checks if Claude appears to be running in the session.
+// IsAgentRunningInSession checks if an agent appears to be running in the session.
 // Only trusts the pane command - UI markers in scrollback cause false positives.
-// Claude can report as "node", "claude", or a version number like "2.0.76".
-// Also checks for child processes when the pane is a shell running claude via "bash -c".
-func (t *Tmux) IsClaudeRunning(session string) bool {
+// Agents can report as "node", "claude", "opencode", "gemini", "codex", or a version number.
+// Also checks for child processes when the pane is a shell running an agent via "bash -c".
+func (t *Tmux) IsAgentRunningInSession(session string) bool {
 	// Check for known command names first
-	if t.IsAgentRunning(session, "node", "claude") {
+	if t.IsAgentRunning(session, "node", "claude", "opencode", "gemini", "codex", "amp", "auggie") {
 		return true
 	}
 	// Check for version pattern (e.g., "2.0.76") - Claude Code shows version as pane command
@@ -1161,18 +1165,24 @@ func (t *Tmux) IsClaudeRunning(session string) bool {
 	if versionPattern.MatchString(cmd) {
 		return true
 	}
-	// If pane command is a shell, check for claude/node child processes.
+	// If pane command is a shell, check for agent child processes.
 	// This handles the case where sessions are started with "bash -c 'export ... && claude ...'"
 	for _, shell := range constants.SupportedShells {
 		if cmd == shell {
 			pid, err := t.GetPanePID(session)
 			if err == nil && pid != "" {
-				return hasClaudeChild(pid)
+				return hasAgentChild(pid)
 			}
 			break
 		}
 	}
 	return false
+}
+
+// IsClaudeRunning is a legacy alias for IsAgentRunningInSession.
+// Deprecated: use IsAgentRunningInSession instead.
+func (t *Tmux) IsClaudeRunning(session string) bool {
+	return t.IsAgentRunningInSession(session)
 }
 
 // IsRuntimeRunning checks if a runtime appears to be running in the session.
