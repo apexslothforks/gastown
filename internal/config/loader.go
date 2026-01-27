@@ -1145,15 +1145,8 @@ func fillRuntimeDefaults(rc *RuntimeConfig) *RuntimeConfig {
 		}
 	}
 
-	// Apply defaults for required fields
-	if result.Command == "" {
-		result.Command = "claude"
-	}
-	if result.Args == nil {
-		result.Args = []string{"--dangerously-skip-permissions"}
-	}
-
-	return result
+	// Apply defaults for required fields (Provider-aware)
+	return normalizeRuntimeConfig(result)
 }
 
 // GetRuntimeCommand is a convenience function that returns the full command string
@@ -1230,6 +1223,42 @@ func GetRuntimeCommandWithPromptAndAgentOverride(rigPath, prompt, agentOverride 
 		return "", err
 	}
 	return rc.BuildCommandWithPrompt(prompt), nil
+}
+
+// GetRuntimeCommandWithFork returns the command to resume a session with fork support if enabled.
+func GetRuntimeCommandWithFork(rigPath, sessionID, agentOverride string) (string, error) {
+	townRoot, err := findTownRootFromCwd()
+	if err != nil && rigPath == "" {
+		return "", err
+	}
+	if rigPath != "" {
+		townRoot = filepath.Dir(rigPath)
+	}
+
+	rc, _, err := ResolveAgentConfigWithOverride(townRoot, rigPath, agentOverride)
+	if err != nil {
+		return "", err
+	}
+
+	return rc.BuildCommandWithFork(sessionID), nil
+}
+
+// GetRuntimeCommandWithPromptAndFork returns the command to resume a session with fork support and a prompt.
+func GetRuntimeCommandWithPromptAndFork(rigPath, prompt, sessionID, agentOverride string) (string, error) {
+	townRoot, err := findTownRootFromCwd()
+	if err != nil && rigPath == "" {
+		return "", err
+	}
+	if rigPath != "" {
+		townRoot = filepath.Dir(rigPath)
+	}
+
+	rc, _, err := ResolveAgentConfigWithOverride(townRoot, rigPath, agentOverride)
+	if err != nil {
+		return "", err
+	}
+
+	return rc.BuildCommandWithPromptAndFork(prompt, sessionID), nil
 }
 
 // findTownRootFromCwd locates the town root by walking up from cwd.
@@ -1347,6 +1376,9 @@ func BuildStartupCommand(envVars map[string]string, rigPath, prompt string) stri
 	if rc.Session != nil && rc.Session.SessionIDEnv != "" {
 		resolvedEnv["GT_SESSION_ID_ENV"] = rc.Session.SessionIDEnv
 	}
+	if rc.Session != nil && rc.Session.ConfigDirEnv != "" {
+		resolvedEnv["GT_CONFIG_DIR_ENV"] = rc.Session.ConfigDirEnv
+	}
 	// Merge agent-specific env vars (e.g., OPENCODE_PERMISSION for yolo mode)
 	for k, v := range rc.Env {
 		resolvedEnv[k] = v
@@ -1456,6 +1488,9 @@ func BuildStartupCommandWithAgentOverride(envVars map[string]string, rigPath, pr
 	}
 	if rc.Session != nil && rc.Session.SessionIDEnv != "" {
 		resolvedEnv["GT_SESSION_ID_ENV"] = rc.Session.SessionIDEnv
+	}
+	if rc.Session != nil && rc.Session.ConfigDirEnv != "" {
+		resolvedEnv["GT_CONFIG_DIR_ENV"] = rc.Session.ConfigDirEnv
 	}
 	// Record agent override so handoff can preserve it
 	if agentOverride != "" {

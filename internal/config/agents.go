@@ -37,6 +37,10 @@ type AgentPresetInfo struct {
 	// Name is the preset identifier (e.g., "claude", "gemini", "codex", "cursor", "auggie", "amp").
 	Name AgentPreset `json:"name"`
 
+	// Provider selects runtime-specific defaults and integration behavior.
+	// Known values: "claude", "codex", "generic", "opencode".
+	Provider string `json:"provider,omitempty"`
+
 	// Command is the CLI binary to invoke.
 	Command string `json:"command"`
 
@@ -56,6 +60,14 @@ type AgentPresetInfo struct {
 	// SessionIDEnv is the environment variable for session ID.
 	// Used for resuming sessions across restarts.
 	SessionIDEnv string `json:"session_id_env,omitempty"`
+
+	// ConfigDirEnv is the environment variable for selecting a runtime account/config dir.
+	// Default: "CLAUDE_CONFIG_DIR" for claude, empty for codex/generic.
+	ConfigDirEnv string `json:"config_dir_env,omitempty"`
+
+	// CommandsDir is the directory for slash commands (e.g., "commands" relative to config dir).
+	// Currently only supported by Claude Code.
+	CommandsDir string `json:"commands_dir,omitempty"`
 
 	// ResumeFlag is the flag/subcommand for resuming sessions.
 	// For claude/gemini: "--resume"
@@ -107,10 +119,13 @@ const CurrentAgentRegistryVersion = 1
 var builtinPresets = map[AgentPreset]*AgentPresetInfo{
 	AgentClaude: {
 		Name:                AgentClaude,
+		Provider:            "claude",
 		Command:             "claude",
 		Args:                []string{"--dangerously-skip-permissions"},
 		ProcessNames:        []string{"node"}, // Claude runs as Node.js
 		SessionIDEnv:        "CLAUDE_SESSION_ID",
+		ConfigDirEnv:        "CLAUDE_CONFIG_DIR",
+		CommandsDir:         "commands",
 		ResumeFlag:          "--resume",
 		ResumeStyle:         "flag",
 		SupportsHooks:       true,
@@ -119,6 +134,7 @@ var builtinPresets = map[AgentPreset]*AgentPresetInfo{
 	},
 	AgentGemini: {
 		Name:                AgentGemini,
+		Provider:            "claude", // Gemini CLI uses Claude-style prompts
 		Command:             "gemini",
 		Args:                []string{"--approval-mode", "yolo"},
 		ProcessNames:        []string{"gemini"}, // Gemini CLI binary
@@ -134,10 +150,11 @@ var builtinPresets = map[AgentPreset]*AgentPresetInfo{
 	},
 	AgentCodex: {
 		Name:                AgentCodex,
+		Provider:            "codex",
 		Command:             "codex",
 		Args:                []string{"--yolo"},
 		ProcessNames:        []string{"codex"}, // Codex CLI binary
-		SessionIDEnv:        "", // Codex captures from JSONL output
+		SessionIDEnv:        "",                // Codex captures from JSONL output
 		ResumeFlag:          "resume",
 		ResumeStyle:         "subcommand",
 		SupportsHooks:       false, // Use env/files instead
@@ -149,6 +166,7 @@ var builtinPresets = map[AgentPreset]*AgentPresetInfo{
 	},
 	AgentCursor: {
 		Name:                AgentCursor,
+		Provider:            "claude", // Cursor uses Claude-style prompts
 		Command:             "cursor-agent",
 		Args:                []string{"-f"}, // Force mode (YOLO equivalent), -p requires prompt
 		ProcessNames:        []string{"cursor-agent"},
@@ -164,6 +182,7 @@ var builtinPresets = map[AgentPreset]*AgentPresetInfo{
 	},
 	AgentAuggie: {
 		Name:                AgentAuggie,
+		Provider:            "claude",
 		Command:             "auggie",
 		Args:                []string{"--allow-indexing"},
 		ProcessNames:        []string{"auggie"},
@@ -175,6 +194,7 @@ var builtinPresets = map[AgentPreset]*AgentPresetInfo{
 	},
 	AgentAmp: {
 		Name:                AgentAmp,
+		Provider:            "codex", // AMP uses Codex-style (no prompt arg)
 		Command:             "amp",
 		Args:                []string{"--dangerously-allow-all", "--no-ide"},
 		ProcessNames:        []string{"amp"},
@@ -185,10 +205,12 @@ var builtinPresets = map[AgentPreset]*AgentPresetInfo{
 		SupportsForkSession: false,
 	},
 	AgentOpenCode: {
-		Name:    AgentOpenCode,
-		Command: "opencode",
-		Args:    []string{}, // No CLI flags needed, YOLO via OPENCODE_PERMISSION env
+		Name:     AgentOpenCode,
+		Provider: "opencode",
+		Command:  "opencode",
+		Args:     []string{}, // No CLI flags needed, YOLO via OPENCODE_PERMISSION env
 		Env: map[string]string{
+
 			// Auto-approve all tool calls (equivalent to --dangerously-skip-permissions)
 			"OPENCODE_PERMISSION": `{"*":"allow"}`,
 		},
@@ -196,7 +218,7 @@ var builtinPresets = map[AgentPreset]*AgentPresetInfo{
 		SessionIDEnv:        "",                           // OpenCode manages sessions internally
 		ResumeFlag:          "",                           // No resume support yet
 		ResumeStyle:         "",
-		SupportsHooks:       true,  // Uses .opencode/plugin/gastown.js
+		SupportsHooks:       true, // Uses .opencode/plugin/gastown.js
 		SupportsForkSession: false,
 		NonInteractive: &NonInteractiveConfig{
 			Subcommand: "run",
@@ -363,10 +385,27 @@ func RuntimeConfigFromPreset(preset AgentPreset) *RuntimeConfig {
 	}
 
 	rc := &RuntimeConfig{
-		Command: info.Command,
-		Args:    append([]string(nil), info.Args...), // Copy to avoid mutation
-		Env:     envCopy,
+		Provider:            info.Provider,
+		Command:             info.Command,
+		Args:                append([]string(nil), info.Args...), // Copy to avoid mutation
+		Env:                 envCopy,
+		SupportsForkSession: info.SupportsForkSession,
+		ResumeFlag:          info.ResumeFlag,
+		ResumeStyle:         string(info.ResumeStyle),
+		Session: &RuntimeSessionConfig{
+			SessionIDEnv: info.SessionIDEnv,
+			ConfigDirEnv: info.ConfigDirEnv,
+		},
 	}
+
+	if rc.Hooks == nil {
+		rc.Hooks = &RuntimeHooksConfig{
+			Provider:     info.Provider,
+			Dir:          defaultHooksDir(info.Provider),
+			SettingsFile: defaultHooksFile(info.Provider),
+		}
+	}
+	rc.Hooks.CommandsDir = info.CommandsDir
 
 	// Resolve command path for claude preset (handles alias installations)
 	// Uses resolveClaudePath() from types.go which finds ~/.claude/local/claude

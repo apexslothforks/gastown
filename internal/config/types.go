@@ -295,6 +295,15 @@ type RuntimeConfig struct {
 
 	// Instructions controls the per-workspace instruction file name.
 	Instructions *RuntimeInstructionsConfig `json:"instructions,omitempty"`
+
+	// SupportsForkSession indicates if the runtime supports forking sessions (Claude-only).
+	SupportsForkSession bool `json:"supports_fork_session,omitempty"`
+
+	// ResumeFlag is the flag or subcommand for resuming sessions (e.g., "--resume", "resume").
+	ResumeFlag string `json:"resume_flag,omitempty"`
+
+	// ResumeStyle specifies how the resume flag is used: "flag" or "subcommand".
+	ResumeStyle string `json:"resume_style,omitempty"`
 }
 
 // RuntimeSessionConfig configures how Gas Town discovers runtime session IDs.
@@ -318,6 +327,10 @@ type RuntimeHooksConfig struct {
 
 	// SettingsFile is the settings file name (e.g., "settings.json").
 	SettingsFile string `json:"settings_file,omitempty"`
+
+	// CommandsDir is the directory for slash commands (e.g., "commands" relative to Dir).
+	// Currently only supported by Claude Code.
+	CommandsDir string `json:"commands_dir,omitempty"`
 }
 
 // RuntimeTmuxConfig controls tmux heuristics for detecting runtime readiness.
@@ -396,6 +409,47 @@ func (rc *RuntimeConfig) BuildArgsWithPrompt(prompt string) []string {
 	return args
 }
 
+// BuildCommandWithFork returns the command to resume a session with fork support if enabled.
+func (rc *RuntimeConfig) BuildCommandWithFork(sessionID string) string {
+	resolved := normalizeRuntimeConfig(rc)
+	base := resolved.BuildCommand()
+
+	if sessionID == "" || resolved.ResumeFlag == "" {
+		return base
+	}
+
+	forkFlag := ""
+	if resolved.SupportsForkSession {
+		forkFlag = " --fork-session"
+	}
+
+	if resolved.ResumeStyle == "subcommand" {
+		// 'amp threads continue <id>'
+		return resolved.Command + " " + resolved.ResumeFlag + " " + sessionID
+	}
+
+	// 'claude --resume <id> --fork-session'
+	return base + forkFlag + " " + resolved.ResumeFlag + " " + sessionID
+}
+
+// BuildCommandWithPromptAndFork returns the command with fork support and a prompt.
+func (rc *RuntimeConfig) BuildCommandWithPromptAndFork(prompt, sessionID string) string {
+	resolved := normalizeRuntimeConfig(rc)
+	cmd := resolved.BuildCommandWithFork(sessionID)
+
+	if prompt == "" || resolved.PromptMode == "none" {
+		return cmd
+	}
+
+	// Claude fork-session uses --print for one-shot prompts
+	if resolved.SupportsForkSession {
+		return cmd + " --print " + quoteForShell(prompt)
+	}
+
+	// Generic prompt append
+	return cmd + " " + quoteForShell(prompt)
+}
+
 func normalizeRuntimeConfig(rc *RuntimeConfig) *RuntimeConfig {
 	if rc == nil {
 		rc = &RuntimeConfig{}
@@ -467,6 +521,19 @@ func normalizeRuntimeConfig(rc *RuntimeConfig) *RuntimeConfig {
 
 	if rc.Instructions.File == "" {
 		rc.Instructions.File = defaultInstructionsFile(rc.Provider)
+	}
+
+	if rc.ResumeFlag == "" {
+		rc.ResumeFlag = defaultResumeFlag(rc.Provider)
+	}
+
+	if rc.ResumeStyle == "" {
+		rc.ResumeStyle = defaultResumeStyle(rc.Provider)
+	}
+
+	// SupportsForkSession is currently Claude-specific
+	if rc.Provider == "claude" {
+		rc.SupportsForkSession = true
 	}
 
 	return rc
@@ -617,13 +684,21 @@ func defaultReadyDelayMs(provider string) int {
 }
 
 func defaultInstructionsFile(provider string) string {
-	if provider == "codex" {
-		return "AGENTS.md"
-	}
-	if provider == "opencode" {
+	if provider == "codex" || provider == "opencode" {
 		return "AGENTS.md"
 	}
 	return "CLAUDE.md"
+}
+
+func defaultResumeFlag(provider string) string {
+	if provider == "claude" {
+		return "--resume"
+	}
+	return ""
+}
+
+func defaultResumeStyle(provider string) string {
+	return "flag"
 }
 
 // quoteForShell quotes a string for safe shell usage.
