@@ -1310,58 +1310,121 @@ type trackedIssueInfo struct {
 	WorkerAge string `json:"worker_age,omitempty"` // How long worker has been on this issue
 }
 
-// getTrackedIssues uses bd dep list to get issues tracked by a convoy.
+// getTrackedIssues queries SQLite directly to get issues tracked by a convoy.
+// This bypasses bd dep list which is broken for cross-rig external: dependencies.
 // Returns issue details including status, type, and worker info.
 func getTrackedIssues(townBeads, convoyID string) []trackedIssueInfo {
-	// Use bd dep list to get tracked dependencies
-	// Run from town root (parent of .beads) so bd routes correctly
-	townRoot := filepath.Dir(townBeads)
-	depCmd := exec.Command("bd", "--no-daemon", "dep", "list", convoyID, "--direction=down", "--type=tracks", "--json")
-	depCmd.Dir = townRoot
+	// Query SQLite directly for dependencies
+	dbPath := filepath.Join(townBeads, "beads.db")
+	query := fmt.Sprintf(
+		`SELECT depends_on_id FROM dependencies WHERE issue_id = '%s' AND type = 'tracks'`,
+		strings.ReplaceAll(convoyID, "'", "''"), // Escape single quotes
+	)
 
+	queryCmd := exec.Command("sqlite3", "-json", dbPath, query)
 	var stdout bytes.Buffer
-	depCmd.Stdout = &stdout
-	if err := depCmd.Run(); err != nil {
+	queryCmd.Stdout = &stdout
+
+	if err := queryCmd.Run(); err != nil {
 		return nil
 	}
 
-	// Parse the JSON output - bd dep list returns full issue details
 	var deps []struct {
-		ID             string   `json:"id"`
-		Title          string   `json:"title"`
-		Status         string   `json:"status"`
-		IssueType      string   `json:"issue_type"`
-		Assignee       string   `json:"assignee"`
-		DependencyType string   `json:"dependency_type"`
-		Labels         []string `json:"labels"`
+		DependsOnID string `json:"depends_on_id"`
 	}
 	if err := json.Unmarshal(stdout.Bytes(), &deps); err != nil {
 		return nil
 	}
 
-	// Collect non-closed issue IDs for worker lookup
-	openIssueIDs := make([]string, 0, len(deps))
+	if len(deps) == 0 {
+		return nil
+	}
+
+	// Separate local and external dependencies
+	var localIssueIDs []string
+	var externalDeps []struct {
+		rigName string
+		issueID string
+	}
+
 	for _, dep := range deps {
-		if dep.Status != "closed" {
-			openIssueIDs = append(openIssueIDs, dep.ID)
+		depID := dep.DependsOnID
+
+		// Check for external: format (e.g., "external:novel_translation:nt-abc")
+		if strings.HasPrefix(depID, "external:") {
+			parts := strings.SplitN(depID, ":", 3)
+			if len(parts) == 3 {
+				rigName := parts[1]
+				issueID := parts[2]
+				externalDeps = append(externalDeps, struct {
+					rigName string
+					issueID string
+				}{rigName, issueID})
+			}
+		} else {
+			// Local dependency
+			localIssueIDs = append(localIssueIDs, depID)
 		}
 	}
-	workersMap := getWorkersForIssues(openIssueIDs)
 
-	// Build result
+	// Fetch details for local issues in batch
+	localDetailsMap := getIssueDetailsBatch(localIssueIDs)
+
+	// Fetch details for external issues
+	externalDetailsMap := make(map[string]*issueDetails)
+	for _, ext := range externalDeps {
+		if details := getExternalIssueDetails(townBeads, ext.rigName, ext.issueID); details != nil {
+			externalDetailsMap[ext.issueID] = details
+		}
+	}
+
+	// Combine all issue IDs for worker lookup
+	var allIssueIDs []string
+	for id := range localDetailsMap {
+		if localDetailsMap[id].Status != "closed" {
+			allIssueIDs = append(allIssueIDs, id)
+		}
+	}
+	for id := range externalDetailsMap {
+		if externalDetailsMap[id].Status != "closed" {
+			allIssueIDs = append(allIssueIDs, id)
+		}
+	}
+	workersMap := getWorkersForIssues(allIssueIDs)
+
+	// Build result, maintaining order from SQLite
 	var tracked []trackedIssueInfo
 	for _, dep := range deps {
+		depID := dep.DependsOnID
+		var details *issueDetails
+
+		// Find the details for this dependency
+		if strings.HasPrefix(depID, "external:") {
+			parts := strings.SplitN(depID, ":", 3)
+			if len(parts) == 3 {
+				issueID := parts[2]
+				details = externalDetailsMap[issueID]
+			}
+		} else {
+			details = localDetailsMap[depID]
+		}
+
+		// Skip if we couldn't fetch details
+		if details == nil {
+			continue
+		}
+
 		info := trackedIssueInfo{
-			ID:        dep.ID,
-			Title:     dep.Title,
-			Status:    dep.Status,
-			Type:      dep.DependencyType,
-			IssueType: dep.IssueType,
-			Assignee:  dep.Assignee,
+			ID:        details.ID,
+			Title:     details.Title,
+			Status:    details.Status,
+			Type:      "tracks",
+			IssueType: details.IssueType,
+			Assignee:  details.Assignee,
 		}
 
 		// Add worker info if available
-		if worker, ok := workersMap[dep.ID]; ok {
+		if worker, ok := workersMap[details.ID]; ok {
 			info.Worker = worker.Worker
 			info.WorkerAge = worker.Age
 		}
