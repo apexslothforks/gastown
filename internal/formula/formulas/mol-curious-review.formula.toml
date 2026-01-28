@@ -1,0 +1,95 @@
+description = """
+Exploratory brainstorming review from four imaginative agents.
+
+Unlike mad-review (critical/skeptical), curious-review encourages creative
+exploration of possibilities, alternatives, and "what if" scenarios.
+
+## Coordinator Pattern
+
+You ARE the coordinator. You spawn subagents within your own session using the
+Task tool. Do NOT delegate to external polecats - run everything in-session.
+
+## The Curious Persona
+
+All agents adopt the persona of an imaginative engineer who:
+- Asks "what if we did it differently?"
+- Explores unconventional approaches
+- Looks for hidden opportunities, not just problems
+- Thinks about future extensibility
+
+## Panel Agents
+
+Dispatch simultaneously using Task tool:
+- @opus-high - Deep creative exploration
+- @sonnet-high - Practical alternatives
+- @explore - Codebase patterns and precedents
+- @google-pro - External perspectives and novel approaches
+"""
+formula = "mol-curious-review"
+version = 1
+
+[vars.target]
+description = "The file, feature, or concept to explore"
+required = true
+
+[[steps]]
+id = "dispatch-explorers"
+title = "Dispatch Curious Review Panel"
+description = """
+Using the Task tool, dispatch ALL 4 agents simultaneously.
+
+Prompt template (identical for all agents):
+```
+You are an imaginative engineer exploring possibilities.
+You're curious about alternatives and "what if" scenarios.
+
+Target: {{target}}
+
+Explore independently:
+1. **Alternative Approaches** - How else could this be done?
+2. **Hidden Opportunities** - What features/patterns could this enable?
+3. **Future Extensibility** - How might requirements evolve?
+4. **Simplification** - Could this be dramatically simpler?
+
+Be creative and exploratory. This is brainstorming, not criticism.
+Do NOT see other agents' ideas. Be independent.
+```
+
+Track with todowrite: one item per agent.
+Dispatch ALL 4 at once, wait for all to complete.
+"""
+
+[[steps]]
+id = "collect-ideas"
+title = "Collect and Categorize Ideas"
+needs = ["dispatch-explorers"]
+description = """
+Gather ideas from all 4 agents and organize them.
+
+Categories:
+1. **Alternative Architectures** - Different ways to structure this
+2. **New Features** - Opportunities the current approach might miss
+3. **Simplifications** - Ways to reduce complexity
+4. **Future-Proofing** - Considerations for evolution
+
+Note which ideas appear from multiple agents (strong signal).
+"""
+
+[[steps]]
+id = "opportunity-map"
+title = "Generate Opportunity Map"
+needs = ["collect-ideas"]
+description = """
+Create final exploration output:
+
+1. **Idea Table** - Map each idea to which agents proposed it
+
+| Idea | @opus-high | @sonnet-high | @explore | @google-pro | Category |
+|------|------------|--------------|----------|-------------|----------|
+
+2. **Top Opportunities** - Ideas with multi-agent support
+3. **Wild Cards** - Unique ideas worth considering
+4. **Recommendation** - Which opportunities merit further exploration?
+
+This is generative, not evaluative - present options, don't judge.
+"""

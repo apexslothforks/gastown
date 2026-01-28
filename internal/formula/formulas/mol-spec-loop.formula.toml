@@ -1,0 +1,115 @@
+description = """
+Iterative specification loop with multi-agent comparison and tradeoff analysis.
+
+This molecule generates competing designs from 4 independent agents, then has
+each agent evaluate ALL designs to identify the strongest approaches.
+
+## Coordinator Pattern
+
+You ARE the coordinator. You spawn subagents within your own session using the
+Task tool. Do NOT delegate to external polecats - run everything in-session.
+
+## Goal
+
+Find a solution that provides a **solid long-term foundation** based on
+**simple principles**. Avoid premature optimization and over-engineering.
+
+## Two-Phase Process
+
+1. **Phase 1**: Each agent independently proposes a design (no collaboration)
+2. **Phase 2**: Each agent reviews ALL 4 proposals and picks the best approach(es)
+
+This creates a "voting" system where strong designs get multiple endorsements.
+
+## Panel Agents
+
+- @opus-high
+- @sonnet-high
+- @explore  
+- @google-pro
+"""
+formula = "mol-spec-loop"
+version = 1
+
+[vars.target]
+description = "The problem, feature, or component needing a spec/design"
+required = true
+
+[[steps]]
+id = "independent-design"
+title = "Phase 1: Independent Design Proposals"
+description = """
+Dispatch ALL 4 agents simultaneously to create independent designs.
+
+Prompt template (identical for all):
+```
+You are designing a solution for: {{target}}
+
+Create a high-level technical specification. Include:
+1. **Approach** - Core idea and architecture
+2. **Components** - Key parts and their responsibilities
+3. **Data Flow** - How information moves through the system
+4. **Tradeoffs** - What you're optimizing for and what you're sacrificing
+
+Prioritize: simplicity, long-term maintainability, clear boundaries.
+
+Do NOT collaborate or see other proposals. This is YOUR independent design.
+```
+
+Track with todowrite: one item per agent.
+Wait for ALL 4 designs before proceeding.
+Store each design separately - you'll need them for Phase 2.
+"""
+
+[[steps]]
+id = "cross-review"
+title = "Phase 2: Cross-Review All Designs"
+needs = ["independent-design"]
+description = """
+Now dispatch ALL 4 agents again, but this time give each agent ALL 4 designs.
+
+Prompt template:
+```
+You have 4 independent design proposals for: {{target}}
+
+[Include all 4 designs from Phase 1 here]
+
+Your task:
+1. **Analyze** each approach for strengths and weaknesses
+2. **Pick the Best** - Choose which approach(es) provide the most solid foundation
+3. **Explain Why** - What makes your pick(s) better for long-term maintainability?
+4. **List Tradeoffs** - For each of the 4 approaches
+
+You may pick multiple approaches if they offer unique valid strengths.
+Be objective - your own proposal isn't automatically the best.
+```
+
+Dispatch all 4 agents simultaneously.
+Track with todowrite.
+"""
+
+[[steps]]
+id = "synthesis"
+title = "Synthesize Perspectives"
+needs = ["cross-review"]
+description = """
+Combine the voting results from Phase 2.
+
+DO NOT merge designs into one "super-design" - this loses clarity.
+
+Instead, present:
+1. **The 4 Original Approaches** - Clearly labeled by author agent
+2. **Voting Results** - Which agents endorsed which approaches
+3. **Tradeoff Summary** - Compiled from all agent analyses
+
+Create Comparison Table:
+| Approach (Author) | @opus-high | @sonnet-high | @explore | @google-pro |
+|-------------------|------------|--------------|----------|-------------|
+| Approach 1        | ✅/❌      | ✅/❌        | ✅/❌    | ✅/❌       |
+| Approach 2        | ✅/❌      | ✅/❌        | ✅/❌    | ✅/❌       |
+| Approach 3        | ✅/❌      | ✅/❌        | ✅/❌    | ✅/❌       |
+| Approach 4        | ✅/❌      | ✅/❌        | ✅/❌    | ✅/❌       |
+
+The approach with most votes is the recommended path forward.
+Present ties to the user for final decision.
+"""

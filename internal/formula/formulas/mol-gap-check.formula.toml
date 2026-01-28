@@ -1,0 +1,102 @@
+description = """
+Multi-agent gap analysis to identify implementation holes, edge cases, and risks.
+
+This molecule runs a coordinated panel of 4 independent agents to critically
+analyze a target (code, spec, PR) and synthesize findings into actionable items.
+
+## Coordinator Pattern
+
+You ARE the coordinator. You spawn subagents within your own session using the
+Task tool. Do NOT delegate to external polecats - run everything in-session.
+
+## Panel Agents
+
+Dispatch these 4 agents independently using Task tool:
+- @opus-high - Deep architectural analysis
+- @sonnet-high - Logic and correctness review  
+- @explore - Codebase context and patterns
+- @google-pro - Alternative perspectives
+
+## Concurrency Rules
+
+1. Dispatch ALL 4 agents simultaneously for each target
+2. Maximum 4 concurrent tasks at any time
+3. Wait for panel to complete before moving to next target
+4. Track progress with todowrite tool
+
+## Output
+
+Generate a Consensus Table showing which agents flagged each gap:
+
+| Gap/Risk | @opus-high | @sonnet-high | @explore | @google-pro |
+|----------|------------|--------------|----------|-------------|
+| [Issue]  | ✅/❌      | ✅/❌        | ✅/❌    | ✅/❌       |
+
+Follow with prioritized Refinement Checklist of actionable tasks.
+"""
+formula = "mol-gap-check"
+version = 1
+
+[vars.target]
+description = "The file, PR, issue, or spec to analyze for gaps"
+required = true
+
+[[steps]]
+id = "dispatch-panel"
+title = "Dispatch Independent Review Panel"
+description = """
+Using the Task tool, dispatch ALL 4 agents simultaneously with identical prompts.
+
+Each agent must independently search for:
+1. **Architectural Flaws** - Structural issues or bad patterns
+2. **Edge Cases** - Missing error handling, boundary conditions
+3. **Security Risks** - Vulnerabilities or exposure
+4. **Performance Issues** - Bottlenecks or inefficiency
+
+Prompt template for each agent:
+```
+You are a hyper-critical senior developer performing gap analysis.
+
+Target: {{target}}
+
+Search for gaps in: architectural flaws, edge cases, security risks, performance.
+Be thorough and skeptical. List every concern, no matter how small.
+Do NOT collaborate - provide your independent assessment only.
+```
+
+Use todowrite to track: one item per agent, mark in_progress when dispatched.
+Wait for ALL 4 to complete before proceeding.
+"""
+
+[[steps]]
+id = "synthesize"
+title = "Synthesize Findings"
+needs = ["dispatch-panel"]
+description = """
+Combine findings from all 4 agents.
+
+1. Filter out minor nits - focus on CRITICAL gaps
+2. Identify areas where multiple agents AGREE (highest priority)
+3. Note unique findings from single agents that are still critical
+4. Create the Consensus Table mapping issues to agents
+
+Mark todowrite items as completed as you process each agent's findings.
+"""
+
+[[steps]]
+id = "generate-checklist"
+title = "Generate Refinement Checklist"
+needs = ["synthesize"]
+description = """
+Create actionable tasks from the gap analysis.
+
+1. Prioritize by consensus (4-agent agreement > 3 > 2 > 1)
+2. Each checklist item should be specific and actionable
+3. Include severity: CRITICAL, HIGH, MEDIUM
+4. Optionally create beads for each item: `bd create "[gap description]" --type bug`
+
+Present final output:
+- Consensus Table
+- Refinement Checklist with priorities
+- Recommendation on whether to proceed or block
+"""
