@@ -464,7 +464,7 @@ func (d *Daemon) getStartCommand(roleConfig *beads.RoleConfig, parsed *ParsedIde
 	}
 
 	// Use role-based agent resolution for per-role model selection
-	runtimeConfig := config.ResolveRoleAgentConfig(parsed.RoleType, d.config.TownRoot, rigPath)
+	runtimeConfig := config.ResolveRoleAgentConfig(parsed.RoleType, parsed.AgentName, d.config.TownRoot, rigPath)
 
 	// Build recipient for beacon
 	recipient := identityToBDActor(parsed.RigName + "/" + parsed.RoleType)

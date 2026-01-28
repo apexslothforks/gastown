@@ -174,12 +174,16 @@ func (b *Boot) spawnTmux(agentOverride string) error {
 	var startCmd string
 	if agentOverride != "" {
 		var err error
-		startCmd, err = config.BuildAgentStartupCommandWithAgentOverride("boot", "", b.townRoot, "", initialPrompt, agentOverride)
+		startCmd, err = config.BuildAgentStartupCommandWithAgentOverride("boot", "", initialPrompt, agentOverride)
 		if err != nil {
 			return fmt.Errorf("building startup command with agent override: %w", err)
 		}
 	} else {
-		startCmd = config.BuildAgentStartupCommand("boot", "", b.townRoot, "", initialPrompt)
+		var err error
+		startCmd, err = config.BuildAgentStartupCommand("boot", "", initialPrompt)
+		if err != nil {
+			return fmt.Errorf("building startup command: %w", err)
+		}
 	}
 
 	// Create session with command directly to avoid send-keys race condition.

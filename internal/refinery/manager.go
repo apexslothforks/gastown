@@ -129,7 +129,7 @@ func (m *Manager) Start(foreground bool, agentOverride string) error {
 	// write into the source repo. Runtime walks up the tree to find settings.
 	refineryParentDir := filepath.Join(m.rig.Path, "refinery")
 	townRoot := filepath.Dir(m.rig.Path)
-	runtimeConfig := config.ResolveRoleAgentConfig("refinery", townRoot, m.rig.Path)
+	runtimeConfig := config.ResolveRoleAgentConfig("refinery", "", townRoot, m.rig.Path)
 	if err := runtime.EnsureSettingsForRole(refineryParentDir, "refinery", runtimeConfig); err != nil {
 		return fmt.Errorf("ensuring runtime settings: %w", err)
 	}
@@ -143,12 +143,16 @@ func (m *Manager) Start(foreground bool, agentOverride string) error {
 	var command string
 	if agentOverride != "" {
 		var err error
-		command, err = config.BuildAgentStartupCommandWithAgentOverride("refinery", m.rig.Name, townRoot, m.rig.Path, initialPrompt, agentOverride)
+		command, err = config.BuildAgentStartupCommandWithAgentOverride(agentOverride, m.rig.Path, initialPrompt, agentOverride)
 		if err != nil {
 			return fmt.Errorf("building startup command with agent override: %w", err)
 		}
 	} else {
-		command = config.BuildAgentStartupCommand("refinery", m.rig.Name, townRoot, m.rig.Path, initialPrompt)
+		var err error
+		command, err = config.BuildAgentStartupCommand("refinery", m.rig.Path, initialPrompt)
+		if err != nil {
+			return fmt.Errorf("building startup command: %w", err)
+		}
 	}
 
 	// Create session with command directly to avoid send-keys race condition.

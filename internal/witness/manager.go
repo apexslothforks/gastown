@@ -227,7 +227,7 @@ func buildWitnessStartCommand(rigPath, rigName, townRoot, agentOverride string, 
 		Sender:    "deacon",
 		Topic:     "patrol",
 	}, "I am Witness for "+rigName+". Start patrol: check gt hook, if empty create mol-witness-patrol wisp and execute it.")
-	command, err := config.BuildAgentStartupCommandWithAgentOverride("witness", rigName, townRoot, rigPath, initialPrompt, agentOverride)
+	command, err := config.BuildAgentStartupCommandWithAgentOverride("witness", rigPath, initialPrompt, agentOverride)
 	if err != nil {
 		return "", fmt.Errorf("building startup command: %w", err)
 	}

@@ -981,8 +981,11 @@ func TestBuildAgentStartupCommand(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chdir(origWD) })
 
 	// Test without rig config (uses defaults)
-	// New signature: (role, rig, townRoot, rigPath, prompt)
-	cmd := BuildAgentStartupCommand("witness", "gastown", "", "", "")
+	// New signature: (agentName, rigPath, prompt)
+	cmd, err := BuildAgentStartupCommand("witness", "", "")
+	if err != nil {
+		t.Fatalf("BuildAgentStartupCommand: %v", err)
+	}
 
 	// Should contain environment variables (via 'exec env') and claude command
 	if !strings.Contains(cmd, "exec env") {
@@ -1166,8 +1169,8 @@ func TestBuildAgentStartupCommandWithAgentOverride(t *testing.T) {
 	}
 
 	t.Run("empty override uses default agent", func(t *testing.T) {
-		// New signature: (role, rig, townRoot, rigPath, prompt, agentOverride)
-		cmd, err := BuildAgentStartupCommandWithAgentOverride("mayor", "", "", "", "", "")
+		// New signature: (agentName, rigPath, prompt, agentOverride)
+		cmd, err := BuildAgentStartupCommandWithAgentOverride("mayor", "", "", "")
 		if err != nil {
 			t.Fatalf("BuildAgentStartupCommandWithAgentOverride: %v", err)
 		}
@@ -1183,8 +1186,8 @@ func TestBuildAgentStartupCommandWithAgentOverride(t *testing.T) {
 	})
 
 	t.Run("override switches agent", func(t *testing.T) {
-		// New signature: (role, rig, townRoot, rigPath, prompt, agentOverride)
-		cmd, err := BuildAgentStartupCommandWithAgentOverride("mayor", "", "", "", "", "codex")
+		// New signature: (agentName, rigPath, prompt, agentOverride)
+		cmd, err := BuildAgentStartupCommandWithAgentOverride("mayor", "", "", "codex")
 		if err != nil {
 			t.Fatalf("BuildAgentStartupCommandWithAgentOverride: %v", err)
 		}
@@ -1378,7 +1381,10 @@ func TestBuildAgentStartupCommand_UsesRoleAgents(t *testing.T) {
 	}
 
 	// BuildAgentStartupCommand passes role via GT_ROLE env var (compound format)
-	cmd := BuildAgentStartupCommand(constants.RoleRefinery, "testrig", townRoot, rigPath, "")
+	cmd, err := BuildAgentStartupCommand(constants.RoleRefinery, rigPath, "")
+	if err != nil {
+		t.Fatalf("BuildAgentStartupCommand: %v", err)
+	}
 	if !strings.Contains(cmd, "codex") {
 		t.Fatalf("expected codex for refinery role, got: %q", cmd)
 	}
@@ -1449,7 +1455,7 @@ func TestResolveRoleAgentConfig_FallsBackOnInvalidAgent(t *testing.T) {
 	}
 
 	// Should fall back to default (claude) when agent is invalid
-	rc := ResolveRoleAgentConfig(constants.RoleRefinery, townRoot, rigPath)
+	rc := ResolveRoleAgentConfig(constants.RoleRefinery, "", townRoot, rigPath)
 	// Command can be "claude" or full path to claude
 	if rc.Command != "claude" && !strings.HasSuffix(rc.Command, "/claude") {
 		t.Errorf("expected fallback to claude or path ending in /claude, got: %s", rc.Command)
@@ -2489,7 +2495,7 @@ func TestRoleAgentConfigWithCustomAgent(t *testing.T) {
 
 	// Test mayor role gets opencode-mayor with prompt_mode: none
 	t.Run("mayor gets opencode-mayor config", func(t *testing.T) {
-		rc := ResolveRoleAgentConfig(constants.RoleMayor, townRoot, rigPath)
+		rc := ResolveRoleAgentConfig(constants.RoleMayor, "", townRoot, rigPath)
 		if rc == nil {
 			t.Fatal("ResolveRoleAgentConfig returned nil for mayor")
 		}
@@ -2512,7 +2518,8 @@ func TestRoleAgentConfigWithCustomAgent(t *testing.T) {
 
 	// Test other roles get their configured agents
 	t.Run("deacon gets claude-haiku", func(t *testing.T) {
-		rc := ResolveRoleAgentConfig(constants.RoleDeacon, townRoot, rigPath)
+		rc := ResolveRoleAgentConfig(constants.RoleDeacon, "",
+			townRoot, rigPath)
 		if rc == nil {
 			t.Fatal("ResolveRoleAgentConfig returned nil for deacon")
 		}
@@ -2523,7 +2530,8 @@ func TestRoleAgentConfigWithCustomAgent(t *testing.T) {
 	})
 
 	t.Run("polecat gets claude-opus", func(t *testing.T) {
-		rc := ResolveRoleAgentConfig(constants.RolePolecat, townRoot, rigPath)
+		rc := ResolveRoleAgentConfig(constants.RolePolecat, "",
+			townRoot, rigPath)
 		if rc == nil {
 			t.Fatal("ResolveRoleAgentConfig returned nil for polecat")
 		}
@@ -2611,7 +2619,7 @@ func TestMultipleAgentTypes(t *testing.T) {
 				t.Fatalf("SaveRigSettings: %v", err)
 			}
 
-			rc := ResolveRoleAgentConfig(constants.RoleMayor, townRoot, rigPath)
+			rc := ResolveRoleAgentConfig(constants.RoleMayor, "", townRoot, rigPath)
 			if rc == nil {
 				t.Fatalf("ResolveRoleAgentConfig returned nil for %s", tc.agentName)
 			}
@@ -2668,7 +2676,7 @@ func TestCustomClaudeVariants(t *testing.T) {
 	}
 
 	// Test claude-opus custom agent
-	rc := ResolveRoleAgentConfig(constants.RoleMayor, townRoot, rigPath)
+	rc := ResolveRoleAgentConfig(constants.RoleMayor, "", townRoot, rigPath)
 	if rc == nil {
 		t.Fatal("ResolveRoleAgentConfig returned nil for claude-opus")
 	}
@@ -2687,7 +2695,8 @@ func TestCustomClaudeVariants(t *testing.T) {
 	}
 
 	// Test claude-haiku custom agent
-	rc = ResolveRoleAgentConfig(constants.RoleDeacon, townRoot, rigPath)
+	rc = ResolveRoleAgentConfig(constants.RoleDeacon, "",
+		townRoot, rigPath)
 	if rc == nil {
 		t.Fatal("ResolveRoleAgentConfig returned nil for claude-haiku")
 	}
@@ -2732,7 +2741,7 @@ func TestCustomAgentWithAmp(t *testing.T) {
 		t.Fatalf("SaveRigSettings: %v", err)
 	}
 
-	rc := ResolveRoleAgentConfig(constants.RoleMayor, townRoot, rigPath)
+	rc := ResolveRoleAgentConfig(constants.RoleMayor, "", townRoot, rigPath)
 	if rc == nil {
 		t.Fatal("ResolveRoleAgentConfig returned nil for amp-yolo")
 	}
@@ -2789,7 +2798,8 @@ func TestResolveRoleAgentConfig(t *testing.T) {
 	}
 
 	t.Run("rig RoleAgents overrides town RoleAgents", func(t *testing.T) {
-		rc := ResolveRoleAgentConfig("witness", townRoot, rigPath)
+		rc := ResolveRoleAgentConfig("witness", "",
+			townRoot, rigPath)
 		// Should get claude-haiku from rig's RoleAgents
 		if !isClaudeCommand(rc.Command) {
 			t.Errorf("Command = %q, want claude or path ending in /claude", rc.Command)
@@ -2801,7 +2811,8 @@ func TestResolveRoleAgentConfig(t *testing.T) {
 	})
 
 	t.Run("town RoleAgents used when rig has no override", func(t *testing.T) {
-		rc := ResolveRoleAgentConfig("polecat", townRoot, rigPath)
+		rc := ResolveRoleAgentConfig("polecat", "",
+			townRoot, rigPath)
 		// Should get codex from town's RoleAgents (rig doesn't override polecat)
 		if rc.Command != "codex" {
 			t.Errorf("Command = %q, want %q", rc.Command, "codex")
@@ -2809,7 +2820,8 @@ func TestResolveRoleAgentConfig(t *testing.T) {
 	})
 
 	t.Run("falls back to default agent when role not in RoleAgents", func(t *testing.T) {
-		rc := ResolveRoleAgentConfig("crew", townRoot, rigPath)
+		rc := ResolveRoleAgentConfig("crew", "",
+			townRoot, rigPath)
 		// crew is not in any RoleAgents, should use rig's default agent (gemini)
 		if rc.Command != "gemini" {
 			t.Errorf("Command = %q, want %q", rc.Command, "gemini")
@@ -2817,7 +2829,8 @@ func TestResolveRoleAgentConfig(t *testing.T) {
 	})
 
 	t.Run("town-level role (no rigPath) uses town RoleAgents", func(t *testing.T) {
-		rc := ResolveRoleAgentConfig("mayor", townRoot, "")
+		rc := ResolveRoleAgentConfig("mayor", "",
+			townRoot, "")
 		// mayor is in town's RoleAgents - command can be "claude" or full path to claude
 		if rc.Command != "claude" && !strings.HasSuffix(rc.Command, "/claude") {
 			t.Errorf("Command = %q, want claude or path ending in /claude", rc.Command)
@@ -2852,7 +2865,8 @@ func TestResolveRoleAgentName(t *testing.T) {
 	}
 
 	t.Run("rig role-specific agent", func(t *testing.T) {
-		name, isRoleSpecific := ResolveRoleAgentName("witness", townRoot, rigPath)
+		name, isRoleSpecific := ResolveRoleAgentName("witness", "",
+			townRoot, rigPath)
 		if name != "cursor" {
 			t.Errorf("name = %q, want %q", name, "cursor")
 		}
@@ -2862,7 +2876,8 @@ func TestResolveRoleAgentName(t *testing.T) {
 	})
 
 	t.Run("town role-specific agent", func(t *testing.T) {
-		name, isRoleSpecific := ResolveRoleAgentName("polecat", townRoot, rigPath)
+		name, isRoleSpecific := ResolveRoleAgentName("polecat", "",
+			townRoot, rigPath)
 		if name != "codex" {
 			t.Errorf("name = %q, want %q", name, "codex")
 		}
@@ -2872,7 +2887,8 @@ func TestResolveRoleAgentName(t *testing.T) {
 	})
 
 	t.Run("falls back to rig default agent", func(t *testing.T) {
-		name, isRoleSpecific := ResolveRoleAgentName("crew", townRoot, rigPath)
+		name, isRoleSpecific := ResolveRoleAgentName("crew", "",
+			townRoot, rigPath)
 		if name != "amp" {
 			t.Errorf("name = %q, want %q", name, "amp")
 		}
@@ -2882,7 +2898,7 @@ func TestResolveRoleAgentName(t *testing.T) {
 	})
 
 	t.Run("falls back to town default agent when no rig path", func(t *testing.T) {
-		name, isRoleSpecific := ResolveRoleAgentName("refinery", townRoot, "")
+		name, isRoleSpecific := ResolveRoleAgentName("refinery", "", townRoot, "")
 		if name != "claude" {
 			t.Errorf("name = %q, want %q", name, "claude")
 		}
