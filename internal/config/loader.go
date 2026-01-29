@@ -706,7 +706,7 @@ func lookupAgentConfigIfExists(name string, townSettings *TownSettings, rigSetti
 		}
 	}
 	if preset := GetAgentPresetByName(name); preset != nil {
-		return RuntimeConfigFromPreset(AgentPreset(name))
+		return runtimeConfigFromPresetInfo(preset)
 	}
 	return nil
 }

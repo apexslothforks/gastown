@@ -106,6 +106,21 @@ func runCrewAt(cmd *cobra.Command, args []string) error {
 	}
 
 	runtimeConfig := config.LoadRuntimeConfig(r.Path)
+
+	// Load rig-level custom agents (e.g., cheshire, tribore) from settings/agents.json
+	rigAgentPath := config.RigAgentRegistryPath(r.Path)
+	if err := config.LoadRigAgentRegistry(rigAgentPath); err != nil {
+		// Non-fatal: rig may not have custom agents defined
+		if debug {
+			fmt.Printf("[DEBUG] rig agents not loaded from %s: %v\n", rigAgentPath, err)
+		}
+	} else if debug {
+		fmt.Printf("[DEBUG] loaded rig agents from %s\n", rigAgentPath)
+		// Show all available agents after loading
+		allAgents := config.ListAgentPresets()
+		fmt.Printf("[DEBUG] available agents after load: %v\n", allAgents)
+	}
+
 	if err := runtime.EnsureSettingsForRole(worker.ClonePath, "crew", runtimeConfig); err != nil {
 		// Non-fatal but log warning - missing settings can cause agents to start without hooks
 		style.PrintWarning("could not ensure settings for %s: %v", name, err)
@@ -208,6 +223,9 @@ func runCrewAt(cmd *cobra.Command, args []string) error {
 		startupCmd, err := config.BuildCrewStartupCommandWithAgentOverride(r.Name, name, r.Path, beacon, crewAgentOverride)
 		if err != nil {
 			return fmt.Errorf("building startup command: %w", err)
+		}
+		if debug {
+			fmt.Printf("[DEBUG] startupCmd: %s\n", startupCmd)
 		}
 		// Prepend config dir env if available
 		if runtimeConfig.Session != nil && runtimeConfig.Session.ConfigDirEnv != "" && claudeConfigDir != "" {

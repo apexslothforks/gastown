@@ -18,6 +18,7 @@ var (
 	crewMessage       string
 	crewAccount       string
 	crewAgentOverride string
+	crewOcArgs        string // Pass-through args for opencode (e.g., "--agent cheshire")
 	crewAll           bool
 	crewListAll       bool
 	crewDryRun        bool

@@ -86,6 +86,11 @@ type AgentPresetInfo struct {
 	// Claude-only feature for seance command.
 	SupportsForkSession bool `json:"supports_fork_session,omitempty"`
 
+	// PromptMode controls how prompts are passed to the runtime.
+	// Supported values: "arg" (append prompt arg), "none" (ignore prompt).
+	// Default: "arg" for claude/generic, "none" for codex/opencode.
+	PromptMode string `json:"prompt_mode,omitempty"`
+
 	// NonInteractive contains settings for non-interactive mode.
 	NonInteractive *NonInteractiveConfig `json:"non_interactive,omitempty"`
 }
@@ -412,6 +417,49 @@ func RuntimeConfigFromPreset(preset AgentPreset) *RuntimeConfig {
 	if preset == AgentClaude && rc.Command == "claude" {
 		rc.Command = resolveClaudePath()
 	}
+
+	return rc
+}
+
+// runtimeConfigFromPresetInfo creates a RuntimeConfig directly from AgentPresetInfo.
+// Used for custom agents loaded from agents.json (not built-in presets).
+func runtimeConfigFromPresetInfo(info *AgentPresetInfo) *RuntimeConfig {
+	if info == nil {
+		return DefaultRuntimeConfig()
+	}
+
+	// Copy Env map to avoid mutation
+	var envCopy map[string]string
+	if len(info.Env) > 0 {
+		envCopy = make(map[string]string, len(info.Env))
+		for k, v := range info.Env {
+			envCopy[k] = v
+		}
+	}
+
+	rc := &RuntimeConfig{
+		Provider:            info.Provider,
+		Command:             info.Command,
+		Args:                append([]string(nil), info.Args...),
+		Env:                 envCopy,
+		SupportsForkSession: info.SupportsForkSession,
+		ResumeFlag:          info.ResumeFlag,
+		ResumeStyle:         string(info.ResumeStyle),
+		PromptMode:          info.PromptMode,
+		Session: &RuntimeSessionConfig{
+			SessionIDEnv: info.SessionIDEnv,
+			ConfigDirEnv: info.ConfigDirEnv,
+		},
+	}
+
+	if rc.Hooks == nil {
+		rc.Hooks = &RuntimeHooksConfig{
+			Provider:     info.Provider,
+			Dir:          defaultHooksDir(info.Provider),
+			SettingsFile: defaultHooksFile(info.Provider),
+		}
+	}
+	rc.Hooks.CommandsDir = info.CommandsDir
 
 	return rc
 }
