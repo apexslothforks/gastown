@@ -35,8 +35,8 @@ state.json
 
 # Beads runtime state (not tracked)
 # Formulas ARE tracked for `go install @latest` - see bottom of file
+# NOTE: issues.jsonl IS tracked - committed via pre-commit hook
 .beads/redirect
-.beads/issues.jsonl
 .beads/interactions.jsonl
 .beads/metadata.json
 .beads/mq/
